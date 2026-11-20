@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SubTurbo: Transkripsi Audio dan Video ke Subtitle</title>
+  <meta name="description" content="Aplikasi transkripsi audio dan video ke format SRT, VTT, dan TXT menggunakan Groq Whisper Large v3 Turbo." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Focus outline accessible styles (R-32) */
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+    }
+    /* Subtle custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #71717a;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 min-h-screen flex flex-col font-sans transition-colors duration-150 antialiased">
+
+  <!-- Header -->
+  <header class="border-b border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 sticky top-0 z-20">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="font-bold text-base tracking-tight text-zinc-900 dark:text-white">SubTurbo</span>
+        <span class="text-zinc-300 dark:text-zinc-700">/</span>
+        <span class="text-xs text-zinc-500 dark:text-zinc-400">Transkrip Audio ke Subtitle</span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 px-2 py-0.5 rounded">
+          whisper-large-v3-turbo
+        </span>
+        <!-- Theme Toggle Button -->
+        <button id="themeToggleBtn" type="button" aria-label="Ganti Tema" class="p-2 rounded-md border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition">
+          <svg id="themeIconSun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+          <svg id="themeIconMoon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8">
+
+    <!-- Notification / Alert Box -->
+    <div id="alertBox" class="hidden mb-6 p-4 rounded-lg border text-sm flex items-start gap-3" role="alert">
+      <div id="alertIcon" class="flex-shrink-0 mt-0.5"></div>
+      <div id="alertMessage" class="flex-1 text-sm leading-relaxed"></div>
+      <button type="button" onclick="hideAlert()" class="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-0.5" aria-label="Tutup notifikasi">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- Section 1: Upload & Input -->
+    <section class="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-lg p-5 sm:p-6 mb-6">
+      
+      <!-- Drag & Drop Zone -->
+      <div id="dropZone" tabindex="0" role="button" aria-label="Unggah file audio atau video" class="border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-500 rounded-lg p-6 sm:p-8 text-center cursor-pointer bg-zinc-50/50 dark:bg-zinc-950/40 transition">
+        <input type="file" id="fileInput" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.ogg,.mp4" class="hidden" />
+
+        <!-- Empty State -->
+        <div id="dropEmptyState" class="space-y-2">
+          <div class="text-zinc-700 dark:text-zinc-300 font-medium text-sm sm:text-base">
+            Pilih file audio atau video
+          </div>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">
+            Tarik file ke kotak ini atau klik untuk mencari file dari perangkat.
+          </p>
+          <p class="text-[11px] text-zinc-400 dark:text-zinc-500">
+            Mendukung MP3, WAV, M4A, OGG, MP4 (Maksimal 25 MB)
+          </p>
+        </div>
+
+        <!-- File Selected State -->
+        <div id="dropActiveState" class="hidden space-y-3">
+          <div class="text-xs uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
+            File Terpilih
+          </div>
+          <div class="font-medium text-sm sm:text-base text-zinc-900 dark:text-zinc-100 truncate max-w-md mx-auto" id="selectedFileName">
+            audio.mp3
+          </div>
+          <div class="text-xs text-zinc-500 dark:text-zinc-400 font-mono" id="selectedFileSize">
+            0 MB
+          </div>
+          <div>
+            <button type="button" id="removeFileBtn" class="text-xs text-red-600 dark:text-red-400 hover:underline font-medium">
+              Ganti atau batalkan pilihan file
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Native Audio Player Preview -->
+      <div id="playerSection" class="hidden mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-zinc-600 dark:text-zinc-400">Pratinjau Pemutar Audio</span>
+          <span class="text-[11px] text-zinc-400 dark:text-zinc-500">Dapat diputar untuk verifikasi</span>
+        </div>
+        <audio id="mediaAudio" controls class="w-full h-9 rounded bg-zinc-100 dark:bg-zinc-800"></audio>
+      </div>
+
+      <!-- Controls Row -->
+      <div class="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-4">
+        <!-- Language selector -->
+        <div class="w-full sm:max-w-xs">
+          <label for="languageSelect" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+            Bahasa Audio
+          </label>
+          <select id="languageSelect" class="w-full bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 rounded-md px-3 py-2 text-sm focus:border-blue-600">
+            <option value="id" selected>Bahasa Indonesia (id)</option>
+            <option value="en">Bahasa Inggris (en)</option>
+            <option value="auto">Deteksi Otomatis (auto)</option>
+          </select>
+        </div>
+
+        <!-- Submit Button -->
+        <div class="w-full sm:w-auto">
+          <button id="transcribeBtn" type="button" disabled class="w-full sm:w-auto px-5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-800 text-white disabled:text-zinc-500 font-medium text-sm transition cursor-pointer disabled:cursor-not-allowed">
+            <span id="btnText">Transkripsikan Audio</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Loading State -->
+      <div id="loadingStatus" class="hidden mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+        <div class="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+          <div class="flex items-center gap-2">
+            <svg class="animate-spin w-3.5 h-3.5 text-blue-600" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="loadingMessage">Mengirim file audio ke server...</span>
+          </div>
+          <span id="timerText" class="font-mono text-zinc-700 dark:text-zinc-300">00:00</span>
+        </div>
+        <div class="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+          <div id="progressBar" class="bg-blue-600 h-1.5 rounded-full w-0 transition-all duration-300"></div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Section 2: Results & Export -->
+    <section id="resultSection" class="hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-lg p-5 sm:p-6 space-y-5">
+      
+      <!-- Summary Metadata -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800 text-xs">
+        <div class="flex items-center gap-3 text-zinc-600 dark:text-zinc-400">
+          <span class="font-semibold text-emerald-600 dark:text-emerald-400">Selesai</span>
+          <span>•</span>
+          <span><strong id="metaSegmentsCount" class="text-zinc-900 dark:text-zinc-100 font-mono">0</strong> segmen</span>
+          <span>•</span>
+          <span>Durasi: <strong id="metaDuration" class="text-zinc-900 dark:text-zinc-100 font-mono">0s</strong></span>
+          <span>•</span>
+          <span>Bahasa: <strong id="metaLanguage" class="text-zinc-900 dark:text-zinc-100 uppercase font-mono">-</strong></span>
+        </div>
+
+        <button id="copyBtn" type="button" class="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition">
+          <span id="copyBtnText">Salin Teks</span>
+        </button>
+      </div>
+
+      <!-- Export Actions -->
+      <div>
+        <div class="text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-2">
+          Unduh File Subtitle
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button id="downloadSrtBtn" type="button" class="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left text-xs transition">
+            <span class="font-bold text-zinc-900 dark:text-zinc-100 block">Format .SRT</span>
+            <span class="text-zinc-500 dark:text-zinc-400 text-[11px]">SubRip Subtitle standar</span>
+          </button>
+
+          <button id="downloadVttBtn" type="button" class="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left text-xs transition">
+            <span class="font-bold text-zinc-900 dark:text-zinc-100 block">Format .VTT</span>
+            <span class="text-zinc-500 dark:text-zinc-400 text-[11px]">WebVTT untuk video web</span>
+          </button>
+
+          <button id="downloadTxtBtn" type="button" class="px-3 py-2 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left text-xs transition">
+            <span class="font-bold text-zinc-900 dark:text-zinc-100 block">Format .TXT</span>
+            <span class="text-zinc-500 dark:text-zinc-400 text-[11px]">Teks transkrip polos</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- View Tabs -->
+      <div class="pt-2">
+        <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 mb-3">
+          <div class="flex space-x-4">
+            <button id="tabTextBtn" type="button" class="pb-2 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-medium text-xs">
+              Teks Lengkap (Dapat Diedit)
+            </button>
+            <button id="tabSegmentsBtn" type="button" class="pb-2 border-b-2 border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300 font-medium text-xs">
+              Segmen Timestamp
+            </button>
+          </div>
+          <span id="textStats" class="text-[11px] text-zinc-400 dark:text-zinc-500 pb-2 font-mono">0 kata, 0 karakter</span>
+        </div>
+
+        <!-- Tab 1: Full Textarea -->
+        <div id="tabTextContent">
+          <textarea id="transcriptionTextarea" rows="10" class="w-full bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-md p-3 text-sm leading-relaxed font-sans" placeholder="Hasil transkripsi..."></textarea>
+          <div class="mt-2 flex justify-between items-center text-[11px] text-zinc-500">
+            <span>Perubahan teks pada kotak di atas akan diterapkan pada unduhan .TXT.</span>
+            <button id="resetTextBtn" type="button" class="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300 underline">Kembalikan Teks Asli</button>
+          </div>
+        </div>
+
+        <!-- Tab 2: Segments List -->
+        <div id="tabSegmentsContent" class="hidden space-y-2 max-h-96 overflow-y-auto pr-1">
+          <div id="segmentsListContainer" class="space-y-1.5">
+            <!-- Segments injected via JavaScript -->
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-zinc-200 dark:border-zinc-800 py-4 text-xs text-zinc-500 dark:text-zinc-400">
+    <div class="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div>
+        <span>SubTurbo</span>
+        <span class="mx-1">•</span>
+        <span>Model: Groq Whisper Large v3 Turbo</span>
+      </div>
+      <div>
+        <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="hover:underline">Dapatkan API Key Groq</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Script -->
+  <script>
+    // Theme logic (R-21, R-34)
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+    function initTheme() {
+      const stored = localStorage.getItem('theme');
+      if (stored === 'light') {
+        document.documentElement.classList.remove('dark');
+      } else if (stored === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        // System preference default
+        if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+          document.documentElement.classList.remove('dark');
+        } else {
+          document.documentElement.classList.add('dark');
+        }
+      }
+    }
+    initTheme();
+
+    themeToggleBtn.addEventListener('click', () => {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('theme', isDark ? 'dark' : 'light');
+    });
+
+    // App state
+    const state = {
+      file: null,
+      fileObjectUrl: null,
+      isTranscribing: false,
+      startTime: null,
+      timerInterval: null,
+      result: null,
+      originalText: '',
+      segments: [],
+    };
+
+    const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+
+    // DOM Elements
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const dropEmptyState = document.getElementById('dropEmptyState');
+    const dropActiveState = document.getElementById('dropActiveState');
+    const selectedFileName = document.getElementById('selectedFileName');
+    const selectedFileSize = document.getElementById('selectedFileSize');
+    const removeFileBtn = document.getElementById('removeFileBtn');
+
+    const playerSection = document.getElementById('playerSection');
+    const mediaAudio = document.getElementById('mediaAudio');
+
+    const languageSelect = document.getElementById('languageSelect');
+    const transcribeBtn = document.getElementById('transcribeBtn');
+    const btnText = document.getElementById('btnText');
+
+    const loadingStatus = document.getElementById('loadingStatus');
+    const loadingMessage = document.getElementById('loadingMessage');
+    const progressBar = document.getElementById('progressBar');
+    const timerText = document.getElementById('timerText');
+
+    const alertBox = document.getElementById('alertBox');
+    const alertMessage = document.getElementById('alertMessage');
+    const alertIcon = document.getElementById('alertIcon');
+
+    const resultSection = document.getElementById('resultSection');
+    const metaSegmentsCount = document.getElementById('metaSegmentsCount');
+    const metaDuration = document.getElementById('metaDuration');
+    const metaLanguage = document.getElementById('metaLanguage');
+
+    const copyBtn = document.getElementById('copyBtn');
+    const copyBtnText = document.getElementById('copyBtnText');
+
+    const downloadSrtBtn = document.getElementById('downloadSrtBtn');
+    const downloadVttBtn = document.getElementById('downloadVttBtn');
+    const downloadTxtBtn = document.getElementById('downloadTxtBtn');
+
+    const tabTextBtn = document.getElementById('tabTextBtn');
+    const tabSegmentsBtn = document.getElementById('tabSegmentsBtn');
+    const tabTextContent = document.getElementById('tabTextContent');
+    const tabSegmentsContent = document.getElementById('tabSegmentsContent');
+
+    const transcriptionTextarea = document.getElementById('transcriptionTextarea');
+    const segmentsListContainer = document.getElementById('segmentsListContainer');
+    const textStats = document.getElementById('textStats');
+    const resetTextBtn = document.getElementById('resetTextBtn');
+
+    // Drag and drop & file picking
+    dropZone.addEventListener('click', (e) => {
+      if (e.target !== removeFileBtn && !removeFileBtn.contains(e.target)) {
+        fileInput.click();
+      }
+    });
+
+    // Keyboard support for dropZone (R-32)
+    dropZone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleFileSelection(e.target.files[0]);
+      }
+    });
+
+    ['dragenter', 'dragover'].forEach(name => {
+      dropZone.addEventListener(name, (e) => {
+        e.preventDefault();
+        dropZone.classList.add('border-blue-600', 'bg-blue-50/20');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(name => {
+      dropZone.addEventListener(name, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('border-blue-600', 'bg-blue-50/20');
+      });
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        handleFileSelection(e.dataTransfer.files[0]);
+      }
+    });
+
+    removeFileBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      clearSelectedFile();
+    });
+
+    transcribeBtn.addEventListener('click', startTranscription);
+
+    // Tab buttons
+    tabTextBtn.addEventListener('click', () => switchTab('text'));
+    tabSegmentsBtn.addEventListener('click', () => switchTab('segments'));
+
+    transcriptionTextarea.addEventListener('input', updateTextStats);
+    resetTextBtn.addEventListener('click', () => {
+      transcriptionTextarea.value = state.originalText;
+      updateTextStats();
+    });
+
+    copyBtn.addEventListener('click', copyTranscriptionText);
+    downloadSrtBtn.addEventListener('click', downloadSrt);
+    downloadVttBtn.addEventListener('click', downloadVtt);
+    downloadTxtBtn.addEventListener('click', downloadTxt);
+
+    function handleFileSelection(file) {
+      hideAlert();
+
+      if (file.size > MAX_FILE_SIZE) {
+        showAlert(
+          `Ukuran file "${file.name}" adalah ${(file.size / (1024 * 1024)).toFixed(2)} MB. Batas maksimal yang didukung adalah 25 MB.`,
+          'error'
+        );
+        clearSelectedFile();
+        return;
+      }
+
+      state.file = file;
+
+      dropEmptyState.classList.add('hidden');
+      dropActiveState.classList.remove('hidden');
+      selectedFileName.textContent = file.name;
+      selectedFileSize.textContent = formatBytes(file.size);
+
+      if (state.fileObjectUrl) {
+        URL.revokeObjectURL(state.fileObjectUrl);
+      }
+      state.fileObjectUrl = URL.createObjectURL(file);
+      mediaAudio.src = state.fileObjectUrl;
+      playerSection.classList.remove('hidden');
+
+      transcribeBtn.disabled = false;
+    }
+
+    function clearSelectedFile() {
+      state.file = null;
+      fileInput.value = '';
+
+      if (state.fileObjectUrl) {
+        URL.revokeObjectURL(state.fileObjectUrl);
+        state.fileObjectUrl = null;
+      }
+      mediaAudio.pause();
+      mediaAudio.removeAttribute('src');
+      playerSection.classList.add('hidden');
+
+      dropEmptyState.classList.remove('hidden');
+      dropActiveState.classList.add('hidden');
+
+      transcribeBtn.disabled = true;
+    }
+
+    async function startTranscription() {
+      if (!state.file || state.isTranscribing) return;
+
+      hideAlert();
+      state.isTranscribing = true;
+
+      transcribeBtn.disabled = true;
+      btnText.textContent = 'Memproses...';
+      loadingStatus.classList.remove('hidden');
+      progressBar.style.width = '20%';
+      loadingMessage.textContent = 'Mengunggah file audio ke server proxy...';
+
+      startTimer();
+
+      const formData = new FormData();
+      formData.append('file', state.file);
+      formData.append('language', languageSelect.value);
+
+      try {
+        const pInterval = setInterval(() => {
+          const currentW = parseInt(progressBar.style.width) || 20;
+          if (currentW < 85) {
+            progressBar.style.width = (currentW + 15) + '%';
+            if (currentW >= 50) {
+              loadingMessage.textContent = 'Groq Whisper sedang menyalin percakapan...';
+            }
+          }
+        }, 1200);
+
+        const response = await fetch('/api/transcribe', {
+          method: 'POST',
+          body: formData,
+        });
+
+        clearInterval(pInterval);
+        progressBar.style.width = '100%';
+
+        const data = await response.json();
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || 'Terjadi kesalahan saat memproses transkripsi.');
+        }
+
+        renderResults(data);
+        showAlert('Transkripsi berhasil diselesaikan.', 'success');
+        resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      } catch (err) {
+        console.error('Transcription error:', err);
+        showAlert(err.message || 'Gagal memproses file audio. Periksa kembali GROQ_API_KEY atau coba lagi.', 'error');
+      } finally {
+        stopTimer();
+        state.isTranscribing = false;
+        loadingStatus.classList.add('hidden');
+        progressBar.style.width = '0%';
+        btnText.textContent = 'Transkripsikan Audio';
+        transcribeBtn.disabled = false;
+      }
+    }
+
+    function renderResults(data) {
+      state.result = data;
+      state.originalText = data.text || '';
+      state.segments = data.segments || [];
+
+      if (state.segments.length === 0 && state.originalText.trim().length > 0) {
+        state.segments = [{
+          id: 0,
+          start: 0,
+          end: data.duration || 10,
+          text: state.originalText
+        }];
+      }
+
+      metaSegmentsCount.textContent = state.segments.length;
+      metaDuration.textContent = formatDuration(data.duration || (state.segments[state.segments.length - 1]?.end || 0));
+      metaLanguage.textContent = data.language || languageSelect.value;
+
+      transcriptionTextarea.value = state.originalText;
+      updateTextStats();
+
+      renderSegmentsList(state.segments);
+      resultSection.classList.remove('hidden');
+    }
+
+    function renderSegmentsList(segments) {
+      segmentsListContainer.innerHTML = '';
+
+      if (segments.length === 0) {
+        segmentsListContainer.innerHTML = '<p class="text-xs text-zinc-500 py-3 text-center">Tidak ada data segmen waktu.</p>';
+        return;
+      }
+
+      segments.forEach((seg) => {
+        const row = document.createElement('div');
+        row.className = 'flex flex-col sm:flex-row sm:items-start gap-2 p-2.5 rounded border border-zinc-200 dark:border-zinc-800 text-xs';
+
+        const startTimeStr = formatTimeSrt(seg.start).split(',')[0];
+        const endTimeStr = formatTimeSrt(seg.end).split(',')[0];
+
+        row.innerHTML = `
+          <button type="button" class="seek-btn font-mono font-medium text-blue-600 dark:text-blue-400 hover:underline flex-shrink-0 text-left" data-start="${seg.start}">
+            [${startTimeStr} - ${endTimeStr}]
+          </button>
+          <div class="flex-1 text-zinc-800 dark:text-zinc-200 leading-relaxed">
+            ${escapeHtml(seg.text.trim())}
+          </div>
+        `;
+
+        const seekBtn = row.querySelector('.seek-btn');
+        seekBtn.addEventListener('click', () => {
+          if (mediaAudio && mediaAudio.src) {
+            mediaAudio.currentTime = seg.start;
+            mediaAudio.play();
+          }
+        });
+
+        segmentsListContainer.appendChild(row);
+      });
+    }
+
+    function switchTab(tab) {
+      if (tab === 'text') {
+        tabTextBtn.className = 'pb-2 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-medium text-xs';
+        tabSegmentsBtn.className = 'pb-2 border-b-2 border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300 font-medium text-xs';
+        tabTextContent.classList.remove('hidden');
+        tabSegmentsContent.classList.add('hidden');
+      } else {
+        tabSegmentsBtn.className = 'pb-2 border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 font-medium text-xs';
+        tabTextBtn.className = 'pb-2 border-b-2 border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300 font-medium text-xs';
+        tabSegmentsContent.classList.remove('hidden');
+        tabTextContent.classList.add('hidden');
+      }
+    }
+
+    function startTimer() {
+      state.startTime = Date.now();
+      timerText.textContent = '00:00';
+      state.timerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - state.startTime) / 1000);
+        const mins = String(Math.floor(elapsed / 60)).padStart(2, '0');
+        const secs = String(elapsed % 60).padStart(2, '0');
+        timerText.textContent = `${mins}:${secs}`;
+      }, 500);
+    }
+
+    function stopTimer() {
+      if (state.timerInterval) {
+        clearInterval(state.timerInterval);
+        state.timerInterval = null;
+      }
+    }
+
+    function showAlert(msg, type = 'error') {
+      alertBox.classList.remove('hidden', 'bg-red-50', 'dark:bg-red-950/30', 'border-red-200', 'dark:border-red-900', 'text-red-800', 'dark:text-red-300', 'bg-emerald-50', 'dark:bg-emerald-950/30', 'border-emerald-200', 'dark:border-emerald-900', 'text-emerald-800', 'dark:text-emerald-300');
+
+      if (type === 'error') {
+        alertBox.classList.add('bg-red-50', 'dark:bg-red-950/30', 'border-red-200', 'dark:border-red-900', 'text-red-800', 'dark:text-red-300');
+        alertIcon.innerHTML = '<svg class="w-4 h-4 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>';
+      } else {
+        alertBox.classList.add('bg-emerald-50', 'dark:bg-emerald-950/30', 'border-emerald-200', 'dark:border-emerald-900', 'text-emerald-800', 'dark:text-emerald-300');
+        alertIcon.innerHTML = '<svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>';
+      }
+
+      alertMessage.textContent = msg;
+    }
+
+    function hideAlert() {
+      alertBox.classList.add('hidden');
+    }
+
+    async function copyTranscriptionText() {
+      const textToCopy = transcriptionTextarea.value || state.originalText;
+      if (!textToCopy) return;
+
+      try {
+        await navigator.clipboard.writeText(textToCopy);
+        copyBtnText.textContent = 'Tersalin';
+        setTimeout(() => {
+          copyBtnText.textContent = 'Salin Teks';
+        }, 2000);
+      } catch (err) {
+        console.error('Gagal menyalin:', err);
+      }
+    }
+
+    function downloadSrt() {
+      if (!state.segments || state.segments.length === 0) {
+        showAlert('Tidak ada data subtitle untuk diekspor.', 'error');
+        return;
+      }
+      const srtContent = buildSrt(state.segments);
+      const baseName = getBaseFileName(state.file?.name || 'transkrip');
+      triggerDownload(srtContent, `${baseName}.srt`, 'text/plain;charset=utf-8');
+    }
+
+    function downloadVtt() {
+      if (!state.segments || state.segments.length === 0) {
+        showAlert('Tidak ada data subtitle untuk diekspor.', 'error');
+        return;
+      }
+      const vttContent = buildVtt(state.segments);
+      const baseName = getBaseFileName(state.file?.name || 'transkrip');
+      triggerDownload(vttContent, `${baseName}.vtt`, 'text/vtt;charset=utf-8');
+    }
+
+    function downloadTxt() {
+      const textContent = transcriptionTextarea.value || state.originalText;
+      if (!textContent) {
+        showAlert('Tidak ada teks untuk diunduh.', 'error');
+        return;
+      }
+      const baseName = getBaseFileName(state.file?.name || 'transkrip');
+      triggerDownload(textContent, `${baseName}.txt`, 'text/plain;charset=utf-8');
+    }
+
+    function buildSrt(segments) {
+      return segments.map((seg, idx) => {
+        const start = formatTimeSrt(seg.start);
+        const end = formatTimeSrt(seg.end);
+        const text = (seg.text || '').trim();
+        return `${idx + 1}\n${start} --> ${end}\n${text}\n`;
+      }).join('\n');
+    }
+
+    function buildVtt(segments) {
+      const cues = segments.map((seg, idx) => {
+        const start = formatTimeVtt(seg.start);
+        const end = formatTimeVtt(seg.end);
+        const text = (seg.text || '').trim();
+        return `${idx + 1}\n${start} --> ${end}\n${text}`;
+      }).join('\n\n');
+      return `WEBVTT\n\n${cues}\n`;
+    }
+
+    function formatTimeSrt(seconds) {
+      const s = Math.max(0, Number(seconds) || 0);
+      const hrs = Math.floor(s / 3600);
+      const mins = Math.floor((s % 3600) / 60);
+      const secs = Math.floor(s % 60);
+      const ms = Math.floor((s - Math.floor(s)) * 1000);
+      return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(ms, 3)}`;
+    }
+
+    function formatTimeVtt(seconds) {
+      const s = Math.max(0, Number(seconds) || 0);
+      const hrs = Math.floor(s / 3600);
+      const mins = Math.floor((s % 3600) / 60);
+      const secs = Math.floor(s % 60);
+      const ms = Math.floor((s - Math.floor(s)) * 1000);
+      return `${pad(hrs)}:${pad(mins)}:${pad(secs)}.${pad(ms, 3)}`;
+    }
+
+    function pad(num, size = 2) {
+      return String(num).padStart(size, '0');
+    }
+
+    function formatDuration(seconds) {
+      const s = Math.round(Number(seconds) || 0);
+      const mins = Math.floor(s / 60);
+      const secs = s % 60;
+      if (mins === 0) return `${secs} detik`;
+      return `${mins}m ${secs}d`;
+    }
+
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    function getBaseFileName(fileName) {
+      const lastDot = fileName.lastIndexOf('.');
+      return lastDot > 0 ? fileName.substring(0, lastDot) : fileName;
+    }
+
+    function triggerDownload(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function updateTextStats() {
+      const text = transcriptionTextarea.value.trim();
+      const charCount = text.length;
+      const wordCount = text ? text.split(/\s+/).length : 0;
+      textStats.textContent = `${wordCount} kata, ${charCount} karakter`;
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
