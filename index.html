@@ -299,6 +299,9 @@
     };
 
     const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+    const VERCEL_SAFE_UPLOAD_BYTES = 3.8 * 1024 * 1024; // Batas aman di bawah limit 4.5 MB Vercel
+    const TARGET_SAMPLE_RATE = 16000; // Sample rate optimal Whisper
+    const CHUNK_DURATION_SECONDS = 110; // ~3.52 MB per chunk WAV 16kHz mono 16-bit
 
     // DOM Elements
     const dropZone = document.getElementById('dropZone');
@@ -466,41 +469,94 @@
       transcribeBtn.disabled = true;
       btnText.textContent = 'Memproses...';
       loadingStatus.classList.remove('hidden');
-      progressBar.style.width = '20%';
-      loadingMessage.textContent = 'Mengunggah file audio ke server proxy...';
+      progressBar.style.width = '10%';
+      loadingMessage.textContent = 'Menyiapkan file audio...';
 
       startTimer();
 
-      const formData = new FormData();
-      formData.append('file', state.file);
-      formData.append('language', languageSelect.value);
+      let pInterval = null;
 
       try {
-        const pInterval = setInterval(() => {
-          const currentW = parseInt(progressBar.style.width) || 20;
-          if (currentW < 85) {
-            progressBar.style.width = (currentW + 15) + '%';
-            if (currentW >= 50) {
-              loadingMessage.textContent = 'Groq Whisper sedang menyalin percakapan...';
-            }
-          }
-        }, 1200);
+        let chunksToSend;
 
-        const response = await fetch('/api/transcribe', {
-          method: 'POST',
-          body: formData,
-        });
-
-        clearInterval(pInterval);
-        progressBar.style.width = '100%';
-
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-          throw new Error(data.error || 'Terjadi kesalahan saat memproses transkripsi.');
+        if (state.file.size <= VERCEL_SAFE_UPLOAD_BYTES) {
+          chunksToSend = [{
+            blob: state.file,
+            filename: state.file.name,
+            offsetSeconds: 0,
+          }];
+        } else {
+          loadingMessage.textContent = 'Mengoptimalkan ukuran audio agar sesuai batas server...';
+          progressBar.style.width = '20%';
+          chunksToSend = await prepareAudioChunks(state.file);
         }
 
-        renderResults(data);
+        const totalChunks = chunksToSend.length;
+        const mergedTexts = [];
+        const mergedSegments = [];
+        let detectedLanguage = null;
+        let totalDuration = 0;
+
+        for (let i = 0; i < totalChunks; i++) {
+          const chunk = chunksToSend[i];
+          const baseProgress = 25 + Math.round((i / totalChunks) * 65);
+          progressBar.style.width = `${baseProgress}%`;
+
+          loadingMessage.textContent = totalChunks > 1
+            ? `Mengirim & menyalin bagian ${i + 1} dari ${totalChunks}...`
+            : 'Mengunggah & menyalin percakapan dengan Groq Whisper...';
+
+          clearInterval(pInterval);
+          pInterval = setInterval(() => {
+            const currentW = parseInt(progressBar.style.width, 10) || baseProgress;
+            const maxStepW = 25 + Math.round(((i + 0.9) / totalChunks) * 65);
+            if (currentW < maxStepW) {
+              progressBar.style.width = `${Math.min(maxStepW, currentW + 5)}%`;
+            }
+          }, 1000);
+
+          const chunkData = await uploadTranscriptionChunk(
+            chunk.blob,
+            chunk.filename,
+            languageSelect.value
+          );
+
+          clearInterval(pInterval);
+          pInterval = null;
+
+          if (!detectedLanguage && chunkData.language) {
+            detectedLanguage = chunkData.language;
+          }
+
+          const trimmedText = (chunkData.text || '').trim();
+          if (trimmedText) {
+            mergedTexts.push(trimmedText);
+          }
+
+          const chunkSegments = Array.isArray(chunkData.segments) ? chunkData.segments : [];
+          for (const seg of chunkSegments) {
+            mergedSegments.push({
+              ...seg,
+              id: mergedSegments.length,
+              start: (Number(seg.start) || 0) + chunk.offsetSeconds,
+              end: (Number(seg.end) || 0) + chunk.offsetSeconds,
+            });
+          }
+
+          const chunkDur = Number(chunkData.duration) || 0;
+          totalDuration = Math.max(totalDuration, chunk.offsetSeconds + chunkDur);
+        }
+
+        progressBar.style.width = '100%';
+
+        renderResults({
+          success: true,
+          text: mergedTexts.join(' '),
+          segments: mergedSegments,
+          duration: totalDuration,
+          language: detectedLanguage || languageSelect.value,
+        });
+
         showAlert('Transkripsi berhasil diselesaikan.', 'success');
         resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -508,12 +564,146 @@
         console.error('Transcription error:', err);
         showAlert(err.message || 'Gagal memproses file audio. Periksa kembali GROQ_API_KEY atau coba lagi.', 'error');
       } finally {
+        clearInterval(pInterval);
         stopTimer();
         state.isTranscribing = false;
         loadingStatus.classList.add('hidden');
         progressBar.style.width = '0%';
         btnText.textContent = 'Transkripsikan Audio';
-        transcribeBtn.disabled = false;
+        transcribeBtn.disabled = !state.file;
+      }
+    }
+
+    async function uploadTranscriptionChunk(blob, filename, language) {
+      const formData = new FormData();
+      formData.append('file', blob, filename);
+      formData.append('language', language);
+
+      const response = await fetch('/api/transcribe', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const rawText = await response.text();
+      let data = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        // Respons server bukan JSON (mis. HTTP 413 plain text dari Vercel)
+      }
+
+      if (!data) {
+        if (response.status === 413 || /request entity too large|payload too large/i.test(rawText)) {
+          throw new Error('Ukuran payload melebihi batas server Vercel (4.5 MB). Silakan gunakan file atau bitrate yang lebih kecil.');
+        }
+        const snippet = rawText ? rawText.slice(0, 140).trim() : 'Respons kosong';
+        throw new Error(`Server mengembalikan respons tidak valid (HTTP ${response.status}): ${snippet}`);
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || `Terjadi kesalahan saat memproses transkripsi (HTTP ${response.status}).`);
+      }
+
+      return data;
+    }
+
+    async function prepareAudioChunks(file) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx || typeof OfflineAudioContext === 'undefined') {
+        throw new Error('Browser tidak mendukung kompresi audio otomatis untuk file di atas 3.8 MB. Silakan kompres file ke MP3/OGG di bawah 4 MB.');
+      }
+
+      const audioCtx = new AudioCtx();
+      let decodedBuffer;
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        decodedBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      } catch (decodeErr) {
+        console.warn('Audio decode failed:', decodeErr);
+        throw new Error('File melebihi batas upload Vercel (4.5 MB) dan browser gagal mengompres format audio ini. Silakan konversi file ke MP3/M4A di bawah 4 MB terlebih dahulu.');
+      } finally {
+        await audioCtx.close().catch(() => {});
+      }
+
+      const targetLength = Math.max(1, Math.ceil(decodedBuffer.duration * TARGET_SAMPLE_RATE));
+      const offlineCtx = new OfflineAudioContext(1, targetLength, TARGET_SAMPLE_RATE);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = decodedBuffer;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+
+      const renderedBuffer = await offlineCtx.startRendering();
+      const channelData = renderedBuffer.getChannelData(0);
+
+      if (!channelData || channelData.length === 0) {
+        throw new Error('File audio tidak memiliki durasi atau data suara yang valid.');
+      }
+
+      const baseName = getBaseFileName(file.name || 'audio');
+      const samplesPerChunk = CHUNK_DURATION_SECONDS * TARGET_SAMPLE_RATE;
+      const tailMergeThreshold = TARGET_SAMPLE_RATE * 5; // Gabungkan sisa <= 5 detik ke chunk terakhir
+      const chunks = [];
+
+      let offset = 0;
+      let partIndex = 1;
+      while (offset < channelData.length) {
+        let end = Math.min(offset + samplesPerChunk, channelData.length);
+        if (channelData.length - end <= tailMergeThreshold) {
+          end = channelData.length;
+        }
+
+        const slice = channelData.subarray(offset, end);
+        const wavBlob = encodeWav16BitMono(slice, TARGET_SAMPLE_RATE);
+        const filename = (offset === 0 && end === channelData.length)
+          ? `${baseName}.wav`
+          : `${baseName}_part${partIndex}.wav`;
+
+        chunks.push({
+          blob: wavBlob,
+          filename,
+          offsetSeconds: offset / TARGET_SAMPLE_RATE,
+        });
+
+        offset = end;
+        partIndex++;
+      }
+
+      return chunks;
+    }
+
+    function encodeWav16BitMono(samples, sampleRate) {
+      const dataLength = samples.length * 2;
+      const buffer = new ArrayBuffer(44 + dataLength);
+      const view = new DataView(buffer);
+
+      writeAscii(view, 0, 'RIFF');
+      view.setUint32(4, 36 + dataLength, true);
+      writeAscii(view, 8, 'WAVE');
+      writeAscii(view, 12, 'fmt ');
+      view.setUint32(16, 16, true); // PCM chunk size
+      view.setUint16(20, 1, true);  // PCM format
+      view.setUint16(22, 1, true);  // Mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true); // Byte rate
+      view.setUint16(32, 2, true);  // Block align
+      view.setUint16(34, 16, true); // Bits per sample
+      writeAscii(view, 36, 'data');
+      view.setUint32(40, dataLength, true);
+
+      let byteOffset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const clamped = Math.max(-1, Math.min(1, samples[i]));
+        const int16 = clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF;
+        view.setInt16(byteOffset, int16, true);
+        byteOffset += 2;
+      }
+
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    function writeAscii(view, offset, text) {
+      for (let i = 0; i < text.length; i++) {
+        view.setUint8(offset + i, text.charCodeAt(i));
       }
     }
 
