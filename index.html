@@ -47,11 +47,11 @@
       <div class="flex items-center gap-3">
         <span class="font-bold text-base tracking-tight text-zinc-900 dark:text-white">SubTurbo</span>
         <span class="text-zinc-300 dark:text-zinc-700">/</span>
-        <span class="text-xs text-zinc-500 dark:text-zinc-400">Transkrip Audio ke Subtitle</span>
+        <span class="text-xs text-zinc-500 dark:text-zinc-400">Transkrip &amp; Text-to-Speech</span>
       </div>
 
       <div class="flex items-center gap-2">
-        <span class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 px-2 py-0.5 rounded">
+        <span id="headerModelBadge" class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-800 px-2 py-0.5 rounded">
           whisper-large-v3-turbo
         </span>
         <!-- Theme Toggle Button -->
@@ -70,6 +70,16 @@
   <!-- Main Content -->
   <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8">
 
+    <!-- Mode Switcher (STT / TTS) -->
+    <div class="mb-6 inline-flex p-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+      <button id="modeSttBtn" type="button" class="px-4 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white transition">
+        Transkripsi Audio (STT)
+      </button>
+      <button id="modeTtsBtn" type="button" class="px-4 py-1.5 rounded-md text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition">
+        Text-to-Speech (TTS)
+      </button>
+    </div>
+
     <!-- Notification / Alert Box -->
     <div id="alertBox" class="hidden mb-6 p-4 rounded-lg border text-sm flex items-start gap-3" role="alert">
       <div id="alertIcon" class="flex-shrink-0 mt-0.5"></div>
@@ -78,6 +88,9 @@
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
     </div>
+
+    <!-- STT View -->
+    <div id="sttView">
 
     <!-- Section 1: Upload & Input -->
     <section class="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-lg p-5 sm:p-6 mb-6">
@@ -244,6 +257,114 @@
 
     </section>
 
+    </div><!-- End STT View -->
+
+    <!-- TTS View -->
+    <div id="ttsView" class="hidden space-y-6">
+      <section class="border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Ubah Teks Menjadi Suara (Gemini TTS)</h2>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">Pilih model dan karakter suara dari Google AI Studio.</p>
+          </div>
+          <button id="useTranscriptBtn" type="button" class="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition">
+            Ambil dari Hasil Transkrip
+          </button>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label for="ttsTextInput" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              Teks yang Akan Dibacakan
+            </label>
+            <span id="ttsCharCount" class="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">0 karakter</span>
+          </div>
+          <textarea id="ttsTextInput" rows="6" class="w-full bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-md p-3 text-sm leading-relaxed font-sans" placeholder="Ketik atau tempel naskah di sini... (Anda juga bisa menyisipkan ekspresi seperti &lt;laugh&gt;, &lt;sigh&gt;, atau &lt;short pause&gt; pada model Gemini 3.8 TTS)"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+          <!-- TTS Model Selector -->
+          <div>
+            <label for="ttsModelSelect" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+              Model Gemini TTS
+            </label>
+            <select id="ttsModelSelect" class="w-full bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 rounded-md px-3 py-2 text-sm focus:border-blue-600">
+              <option value="gemini-2.5-flash-preview-tts" selected>gemini-2.5-flash-preview-tts (Cepat &amp; Stabil)</option>
+              <option value="gemini-2.5-pro-preview-tts">gemini-2.5-pro-preview-tts (Kualitas Pro)</option>
+              <option value="gemini-3.8-flash-tts">gemini-3.8-flash-tts (Ekspresif &amp; Terbaru)</option>
+              <option value="gemini-3.8-flash-lite-tts">gemini-3.8-flash-lite-tts (Ringan)</option>
+            </select>
+          </div>
+
+          <!-- Voice Selector -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="ttsVoiceSelect" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                Pilihan Suara (<span id="ttsVoiceCount">30</span> suara)
+              </label>
+              <button id="refreshVoicesBtn" type="button" class="text-[11px] text-blue-600 dark:text-blue-400 hover:underline">
+                Muat dari API
+              </button>
+            </div>
+            <select id="ttsVoiceSelect" class="w-full bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 rounded-md px-3 py-2 text-sm focus:border-blue-600"></select>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-4 pt-2">
+          <div class="flex-1">
+            <label for="ttsStyleInput" class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+              Gaya Bicara / Intonasi (Opsional)
+            </label>
+            <input id="ttsStyleInput" type="text" class="w-full bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 rounded-md px-3 py-2 text-sm focus:border-blue-600" placeholder="Contoh: Bacakan dengan nada ramah, jelas, dan santai" />
+          </div>
+
+          <div class="w-full sm:w-auto">
+            <button id="generateTtsBtn" type="button" class="w-full sm:w-auto px-5 py-2 rounded-md bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 dark:disabled:bg-zinc-800 text-white disabled:text-zinc-500 font-medium text-sm transition cursor-pointer disabled:cursor-not-allowed">
+              <span id="ttsBtnText">Hasilkan Suara</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- TTS Loading State -->
+        <div id="ttsLoadingStatus" class="hidden pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+          <div class="flex items-center justify-between text-xs text-zinc-600 dark:text-zinc-400">
+            <div class="flex items-center gap-2">
+              <svg class="animate-spin w-3.5 h-3.5 text-blue-600" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span id="ttsLoadingMessage">Menghasilkan audio dengan Gemini TTS...</span>
+            </div>
+            <span id="ttsTimerText" class="font-mono text-zinc-700 dark:text-zinc-300">00:00</span>
+          </div>
+          <div class="w-full bg-zinc-200 dark:bg-zinc-800 rounded-full h-1.5 overflow-hidden">
+            <div id="ttsProgressBar" class="bg-blue-600 h-1.5 rounded-full w-0 transition-all duration-300"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TTS Result Section -->
+      <section id="ttsResultSection" class="hidden border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-200 dark:border-zinc-800 text-xs">
+          <div class="flex flex-wrap items-center gap-3 text-zinc-600 dark:text-zinc-400">
+            <span class="font-semibold text-emerald-600 dark:text-emerald-400">Audio Siap</span>
+            <span>•</span>
+            <span>Suara: <strong id="ttsMetaVoice" class="text-zinc-900 dark:text-zinc-100">-</strong></span>
+            <span>•</span>
+            <span>Model: <strong id="ttsMetaModel" class="text-zinc-900 dark:text-zinc-100 font-mono">-</strong></span>
+            <span>•</span>
+            <span>Ukuran: <strong id="ttsMetaSize" class="text-zinc-900 dark:text-zinc-100 font-mono">-</strong></span>
+          </div>
+
+          <button id="downloadTtsBtn" type="button" class="px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition">
+            Unduh Audio (.WAV)
+          </button>
+        </div>
+
+        <audio id="ttsAudioPlayer" controls class="w-full h-10 rounded bg-zinc-100 dark:bg-zinc-800"></audio>
+      </section>
+    </div><!-- End TTS View -->
+
   </main>
 
   <!-- Footer -->
@@ -252,10 +373,12 @@
       <div>
         <span>SubTurbo</span>
         <span class="mx-1">•</span>
-        <span>Model: Groq Whisper Large v3 Turbo</span>
+        <span>STT: Groq Whisper Large v3 Turbo • TTS: Gemini TTS</span>
       </div>
-      <div>
-        <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="hover:underline">Dapatkan API Key Groq</a>
+      <div class="flex items-center gap-3">
+        <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" class="hover:underline">API Key Groq</a>
+        <span>•</span>
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="hover:underline">API Key Google AI Studio</a>
       </div>
     </div>
   </footer>
@@ -952,6 +1075,350 @@
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
     }
+
+    // ==========================================
+    // Mode Switcher & Text-to-Speech (Gemini TTS)
+    // ==========================================
+    const DEFAULT_TTS_VOICES = [
+      { name: 'Kore', style: 'Firm / Tegas & Profesional' },
+      { name: 'Puck', style: 'Upbeat / Ceria & Energik' },
+      { name: 'Zephyr', style: 'Bright / Cerah & Jelas' },
+      { name: 'Charon', style: 'Informative / Informatif' },
+      { name: 'Aoede', style: 'Breezy / Santai' },
+      { name: 'Fenrir', style: 'Excitable / Bersemangat' },
+      { name: 'Leda', style: 'Youthful / Muda & Segar' },
+      { name: 'Orus', style: 'Firm / Berwibawa' },
+      { name: 'Sulafat', style: 'Warm / Hangat' },
+      { name: 'Achernar', style: 'Soft / Lembut' },
+      { name: 'Achird', style: 'Friendly / Ramah' },
+      { name: 'Algenib', style: 'Gravelly / Serak Berat' },
+      { name: 'Algieba', style: 'Smooth / Halus' },
+      { name: 'Alnilam', style: 'Firm / Tegas' },
+      { name: 'Autonoe', style: 'Bright / Cerah' },
+      { name: 'Callirrhoe', style: 'Easy-going / Rileks' },
+      { name: 'Despina', style: 'Smooth / Lembut Mengalir' },
+      { name: 'Enceladus', style: 'Breathy / Berbisik Halus' },
+      { name: 'Erinome', style: 'Clear / Jernih' },
+      { name: 'Gacrux', style: 'Mature / Dewasa' },
+      { name: 'Iapetus', style: 'Clear / Tegas & Jelas' },
+      { name: 'Laomedeia', style: 'Upbeat / Ceria' },
+      { name: 'Pulcherrima', style: 'Forward / Ekspresif' },
+      { name: 'Rasalgethi', style: 'Informative / Narator' },
+      { name: 'Sadachbia', style: 'Lively / Hidup & Dinamis' },
+      { name: 'Sadaltager', style: 'Knowledgeable / Edukatif' },
+      { name: 'Schedar', style: 'Even / Seimbang' },
+      { name: 'Umbriel', style: 'Easy-going / Kalem' },
+      { name: 'Vindemiatrix', style: 'Gentle / Halus & Tenang' },
+      { name: 'Zubenelgenubi', style: 'Casual / Kasual' },
+    ];
+
+    const ttsState = {
+      isGenerating: false,
+      audioBlob: null,
+      audioUrl: null,
+      timerInterval: null,
+      startTime: null,
+      voicesLoadedFromApi: false,
+    };
+
+    const modeSttBtn = document.getElementById('modeSttBtn');
+    const modeTtsBtn = document.getElementById('modeTtsBtn');
+    const sttView = document.getElementById('sttView');
+    const ttsView = document.getElementById('ttsView');
+    const headerModelBadge = document.getElementById('headerModelBadge');
+
+    const ttsTextInput = document.getElementById('ttsTextInput');
+    const ttsCharCount = document.getElementById('ttsCharCount');
+    const useTranscriptBtn = document.getElementById('useTranscriptBtn');
+    const ttsModelSelect = document.getElementById('ttsModelSelect');
+    const ttsVoiceSelect = document.getElementById('ttsVoiceSelect');
+    const ttsVoiceCount = document.getElementById('ttsVoiceCount');
+    const refreshVoicesBtn = document.getElementById('refreshVoicesBtn');
+    const ttsStyleInput = document.getElementById('ttsStyleInput');
+    const generateTtsBtn = document.getElementById('generateTtsBtn');
+    const ttsBtnText = document.getElementById('ttsBtnText');
+
+    const ttsLoadingStatus = document.getElementById('ttsLoadingStatus');
+    const ttsLoadingMessage = document.getElementById('ttsLoadingMessage');
+    const ttsTimerText = document.getElementById('ttsTimerText');
+    const ttsProgressBar = document.getElementById('ttsProgressBar');
+
+    const ttsResultSection = document.getElementById('ttsResultSection');
+    const ttsAudioPlayer = document.getElementById('ttsAudioPlayer');
+    const ttsMetaVoice = document.getElementById('ttsMetaVoice');
+    const ttsMetaModel = document.getElementById('ttsMetaModel');
+    const ttsMetaSize = document.getElementById('ttsMetaSize');
+    const downloadTtsBtn = document.getElementById('downloadTtsBtn');
+
+    function populateTtsVoices(voices) {
+      const previous = ttsVoiceSelect.value;
+      ttsVoiceSelect.innerHTML = '';
+      voices.forEach((v) => {
+        const opt = document.createElement('option');
+        opt.value = v.name;
+        opt.textContent = v.style ? `${v.name} — ${v.style}` : v.name;
+        ttsVoiceSelect.appendChild(opt);
+      });
+      if (previous && voices.some((v) => v.name === previous)) {
+        ttsVoiceSelect.value = previous;
+      }
+      ttsVoiceCount.textContent = voices.length;
+    }
+
+    populateTtsVoices(DEFAULT_TTS_VOICES);
+
+    async function loadVoicesFromApi(showFeedback = false) {
+      try {
+        refreshVoicesBtn.disabled = true;
+        refreshVoicesBtn.textContent = 'Memuat...';
+        const resp = await fetch('/api/tts');
+        const raw = await resp.text();
+        const data = JSON.parse(raw);
+        if (resp.ok && data.success && Array.isArray(data.voices) && data.voices.length > 0) {
+          populateTtsVoices(data.voices);
+          ttsState.voicesLoadedFromApi = true;
+          if (showFeedback) {
+            showAlert(`Berhasil memuat ${data.voices.length} pilihan suara (${data.source === 'api' ? 'Gemini Voices API' : 'daftar bawaan'}).`, 'success');
+          }
+        }
+      } catch (err) {
+        if (showFeedback) {
+          showAlert('Gagal memuat daftar suara dari API, menggunakan daftar suara bawaan.', 'error');
+        }
+      } finally {
+        refreshVoicesBtn.disabled = false;
+        refreshVoicesBtn.textContent = 'Muat dari API';
+      }
+    }
+
+    function switchAppMode(mode) {
+      hideAlert();
+      const activeCls = 'px-4 py-1.5 rounded-md text-xs font-medium bg-blue-600 text-white transition';
+      const inactiveCls = 'px-4 py-1.5 rounded-md text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition';
+
+      if (mode === 'tts') {
+        modeTtsBtn.className = activeCls;
+        modeSttBtn.className = inactiveCls;
+        sttView.classList.add('hidden');
+        ttsView.classList.remove('hidden');
+        headerModelBadge.textContent = ttsModelSelect.value;
+        if (!ttsState.voicesLoadedFromApi) {
+          loadVoicesFromApi(false);
+        }
+      } else {
+        modeSttBtn.className = activeCls;
+        modeTtsBtn.className = inactiveCls;
+        ttsView.classList.add('hidden');
+        sttView.classList.remove('hidden');
+        headerModelBadge.textContent = 'whisper-large-v3-turbo';
+      }
+    }
+
+    modeSttBtn.addEventListener('click', () => switchAppMode('stt'));
+    modeTtsBtn.addEventListener('click', () => switchAppMode('tts'));
+
+    ttsModelSelect.addEventListener('change', () => {
+      if (!ttsView.classList.contains('hidden')) {
+        headerModelBadge.textContent = ttsModelSelect.value;
+      }
+    });
+
+    refreshVoicesBtn.addEventListener('click', () => loadVoicesFromApi(true));
+
+    ttsTextInput.addEventListener('input', () => {
+      ttsCharCount.textContent = `${ttsTextInput.value.length} karakter`;
+    });
+
+    useTranscriptBtn.addEventListener('click', () => {
+      const transcript = (transcriptionTextarea.value || state.originalText || '').trim();
+      if (!transcript) {
+        showAlert('Belum ada hasil transkripsi untuk disalin. Silakan transkripsikan audio terlebih dahulu atau ketik teks manual.', 'error');
+        return;
+      }
+      ttsTextInput.value = transcript;
+      ttsCharCount.textContent = `${transcript.length} karakter`;
+      hideAlert();
+    });
+
+    function splitTextForTts(text, maxChunkLen = 1400) {
+      const cleaned = text.trim();
+      if (cleaned.length <= maxChunkLen) return [cleaned];
+
+      const sentences = cleaned.match(/[^.!?\n]+[.!?\n]*/g) || [cleaned];
+      const chunks = [];
+      let current = '';
+
+      for (const sentence of sentences) {
+        if ((current + sentence).length <= maxChunkLen) {
+          current += sentence;
+        } else {
+          if (current.trim()) chunks.push(current.trim());
+          if (sentence.length > maxChunkLen) {
+            for (let i = 0; i < sentence.length; i += maxChunkLen) {
+              const part = sentence.slice(i, i + maxChunkLen).trim();
+              if (part) chunks.push(part);
+            }
+            current = '';
+          } else {
+            current = sentence;
+          }
+        }
+      }
+      if (current.trim()) chunks.push(current.trim());
+      return chunks;
+    }
+
+    async function mergeAudioBlobsToWav(blobs) {
+      if (blobs.length === 1) return blobs[0];
+
+      const buffers = await Promise.all(blobs.map((b) => b.arrayBuffer()));
+      const allWav = buffers.every((buf) => {
+        if (buf.byteLength < 44) return false;
+        const view = new DataView(buf);
+        return view.getUint32(0, false) === 0x52494646 && view.getUint32(8, false) === 0x57415645;
+      });
+
+      if (!allWav) {
+        return new Blob(blobs, { type: blobs[0].type || 'audio/wav' });
+      }
+
+      const firstHeader = new Uint8Array(buffers[0].slice(0, 44));
+      const pcmParts = buffers.map((buf) => new Uint8Array(buf, 44));
+      const totalPcmLen = pcmParts.reduce((sum, part) => sum + part.byteLength, 0);
+
+      const merged = new Uint8Array(44 + totalPcmLen);
+      merged.set(firstHeader, 0);
+      let offset = 44;
+      for (const part of pcmParts) {
+        merged.set(part, offset);
+        offset += part.byteLength;
+      }
+
+      const view = new DataView(merged.buffer);
+      view.setUint32(4, 36 + totalPcmLen, true);
+      view.setUint32(40, totalPcmLen, true);
+
+      return new Blob([merged.buffer], { type: 'audio/wav' });
+    }
+
+    function startTtsTimer() {
+      ttsState.startTime = Date.now();
+      ttsTimerText.textContent = '00:00';
+      ttsState.timerInterval = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - ttsState.startTime) / 1000);
+        ttsTimerText.textContent = `${pad(Math.floor(elapsed / 60))}:${pad(elapsed % 60)}`;
+      }, 500);
+    }
+
+    function stopTtsTimer() {
+      if (ttsState.timerInterval) {
+        clearInterval(ttsState.timerInterval);
+        ttsState.timerInterval = null;
+      }
+    }
+
+    generateTtsBtn.addEventListener('click', async () => {
+      if (ttsState.isGenerating) return;
+
+      const text = ttsTextInput.value.trim();
+      if (!text) {
+        showAlert('Mohon masukkan teks terlebih dahulu sebelum menghasilkan suara.', 'error');
+        return;
+      }
+
+      hideAlert();
+      ttsState.isGenerating = true;
+      generateTtsBtn.disabled = true;
+      ttsBtnText.textContent = 'Memproses...';
+      ttsLoadingStatus.classList.remove('hidden');
+      ttsProgressBar.style.width = '15%';
+      startTtsTimer();
+
+      const model = ttsModelSelect.value;
+      const voiceName = ttsVoiceSelect.value || 'Kore';
+      const style = ttsStyleInput.value.trim();
+
+      try {
+        const textChunks = splitTextForTts(text);
+        const audioBlobs = [];
+
+        for (let i = 0; i < textChunks.length; i++) {
+          ttsProgressBar.style.width = `${20 + Math.round((i / textChunks.length) * 70)}%`;
+          ttsLoadingMessage.textContent = textChunks.length > 1
+            ? `Menghasilkan suara bagian ${i + 1} dari ${textChunks.length} (${voiceName})...`
+            : `Menghasilkan suara dengan ${voiceName} (${model})...`;
+
+          const response = await fetch('/api/tts', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: textChunks[i],
+              model,
+              voiceName,
+              style,
+            }),
+          });
+
+          const contentType = (response.headers.get('content-type') || '').toLowerCase();
+          if (!response.ok || contentType.includes('application/json') || contentType.includes('text/')) {
+            const errText = await response.text();
+            let errJson = null;
+            try {
+              errJson = JSON.parse(errText);
+            } catch {
+              // Abaikan
+            }
+            if (response.status === 413 || /request entity too large|payload too large/i.test(errText)) {
+              throw new Error('Ukuran audio melebihi batas respons Vercel (4.5 MB). Coba teks yang lebih pendek.');
+            }
+            throw new Error(errJson?.error || errText.slice(0, 160) || `Gagal menghasilkan suara (HTTP ${response.status}).`);
+          }
+
+          const blob = await response.blob();
+          audioBlobs.push(blob);
+        }
+
+        ttsProgressBar.style.width = '100%';
+        const finalBlob = await mergeAudioBlobsToWav(audioBlobs);
+
+        if (ttsState.audioUrl) {
+          URL.revokeObjectURL(ttsState.audioUrl);
+        }
+        ttsState.audioBlob = finalBlob;
+        ttsState.audioUrl = URL.createObjectURL(finalBlob);
+
+        ttsAudioPlayer.src = ttsState.audioUrl;
+        ttsMetaVoice.textContent = voiceName;
+        ttsMetaModel.textContent = model;
+        ttsMetaSize.textContent = formatBytes(finalBlob.size);
+        ttsResultSection.classList.remove('hidden');
+
+        showAlert('Audio Text-to-Speech berhasil dihasilkan.', 'success');
+      } catch (err) {
+        console.error('TTS error:', err);
+        showAlert(err.message || 'Gagal menghasilkan audio. Periksa GEMINI_API_KEY Anda.', 'error');
+      } finally {
+        stopTtsTimer();
+        ttsState.isGenerating = false;
+        ttsLoadingStatus.classList.add('hidden');
+        ttsProgressBar.style.width = '0%';
+        ttsBtnText.textContent = 'Hasilkan Suara';
+        generateTtsBtn.disabled = false;
+      }
+    });
+
+    downloadTtsBtn.addEventListener('click', () => {
+      if (!ttsState.audioBlob) return;
+      const voice = (ttsMetaVoice.textContent || 'voice').toLowerCase();
+      const url = URL.createObjectURL(ttsState.audioBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tts-${voice}-${Date.now()}.wav`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
   </script>
 </body>
 </html>

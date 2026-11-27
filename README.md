@@ -26,7 +26,8 @@ Aplikasi web modern berbasis serverless untuk mentranskripsi audio dan video ke 
 
 ```text
 ├── api/
-│   └── transcribe.js    # Vercel Serverless Function (Proxy Groq Whisper)
+│   ├── transcribe.js    # Vercel Serverless Function (Proxy Groq Whisper STT)
+│   └── tts.js           # Vercel Serverless Function (Proxy Gemini TTS)
 ├── index.html           # Frontend SPA (HTML5, Tailwind CDN, Vanilla JS)
 ├── package.json         # Konfigurasi dependensi (formidable) & ESM
 ├── .env.example         # Template environment variable
@@ -54,6 +55,7 @@ cp .env.example .env
 Buka file `.env` dan masukkan API Key Anda:
 ```env
 GROQ_API_KEY=gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+GEMINI_API_KEY=AIza_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
 ### 4. Instalasi Dependensi
